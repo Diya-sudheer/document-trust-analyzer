@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>trustlens — document transparency analyzer</title>
+<meta name="description" content="Paste any text and get an explainable transparency score. The real trustlens Python package, running entirely in your browser." />
+<style>
+  :root {
+    --ink: #17202c;
+    --muted: #5f6b7a;
+    --line: #dde3ea;
+    --paper: #ffffff;
+    --shell: #f4f6f8;
+    --accent: #35507a;
+    --good: #1e7f4f;
+    --mid: #b7791f;
+    --bad: #b8322f;
+    --loaded: #7c4dbe;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--shell); color: var(--ink); line-height: 1.5; }
+
+  .topbar {
+    background: var(--paper); border-bottom: 1px solid var(--line);
+    padding: 14px 24px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  .wordmark { font-family: Georgia, "Times New Roman", serif; font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+  .wordmark .lens { color: var(--accent); }
+  .tagline { color: var(--muted); font-size: 14px; }
+  .topbar a { margin-left: auto; color: var(--accent); font-size: 14px; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+  .topbar a:hover { border-color: var(--accent); }
+
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 22px 24px 60px; }
+  .privacy {
+    font-size: 13px; color: var(--muted); background: #eef2f6; border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 14px; margin-bottom: 18px;
+  }
+  .privacy strong { color: var(--ink); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+  .panel-head { padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 10px; }
+  .panel-body { padding: 16px; }
+
+  textarea {
+    width: 100%; min-height: 300px; resize: vertical; font: 14px/1.55 var(--mono);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px; color: var(--ink); background: #fbfcfd;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(53, 80, 122, 0.12); }
+
+  .samples { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .chip {
+    border: 1px solid var(--line); background: #fbfcfd; border-radius: 999px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer; color: var(--ink);
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+  .run-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button.analyze {
+    background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    padding: 11px 22px; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  button.analyze:hover:enabled { background: #2a4062; }
+  button.analyze:disabled { opacity: 0.55; cursor: wait; }
+  #status { font-size: 13px; color: var(--muted); }
+  #status.error { color: var(--bad); }
+
+  .score-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .dial { position: relative; width: 130px; height: 130px; flex: none; }
+  .dial svg { transform: rotate(-90deg); }
+  .dial .num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 34px; font-weight: 800; }
+  .grade { font-size: 16px; font-weight: 700; }
+  .grade small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; margin-top: 4px; max-width: 340px; }
+
+  .bars { display: grid; gap: 8px; margin-top: 6px; }
+  .bar-row { display: grid; grid-template-columns: 170px 1fr 52px; gap: 10px; align-items: center; font-size: 13px; }
+  .bar-track { background: #eef1f5; border-radius: 5px; height: 12px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; }
+  .bar-val { text-align: right; font-family: var(--mono); font-size: 12px; }
+
+  .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fbfcfd; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 12px; color: var(--muted); }
+
+  ul.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  ul.findings li { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; background: #fbfcfd; font-size: 14px; }
+  li.f-claim { border-left-color: var(--mid); }
+  li.f-flag { border-left-color: var(--bad); }
+  li.f-cite { border-left-color: var(--good); }
+  .terms { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .term { font-size: 11.5px; border-radius: 999px; padding: 2px 9px; color: #fff; }
+  .term.overclaim { background: var(--bad); }
+  .term.weasel { background: var(--mid); }
+  .term.loaded { background: var(--loaded); }
+  .kind { font-family: var(--mono); font-size: 12px; color: var(--accent); margin-right: 8px; }
+  .empty { color: var(--muted); font-size: 14px; }
+
+  footer { margin-top: 34px; color: var(--muted); font-size: 13px; text-align: center; }
+  footer a { color: var(--accent); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="wordmark">trust<span class="lens">lens</span></div>
+    <div class="tagline">explainable document transparency — how well does a text back up what it claims?</div>
+    <a href="https://github.com/Diya-sudheer/document-trust-analyzer">GitHub ↗</a>
+  </div>
+
+  <div class="wrap">
+    <div class="privacy">
+      <strong>This demo runs the real <code>trustlens</code> Python package in your browser</strong> (via Pyodide /
+      WebAssembly). Nothing you paste is uploaded — there is no server. It measures <em>transparency</em>, not truth.
+    </div>
+
+    <div class="grid">
+      <section class="panel">
+        <div class="panel-head">Document to analyze</div>
+        <div class="panel-body">
+          <textarea id="input" spellcheck="false"></textarea>
+          <div class="samples">
+            <button class="chip" data-sample="hype">Sample: hype, no sources</button>
+            <button class="chip" data-sample="mixed">Sample: blog post (mixed)</button>
+            <button class="chip" data-sample="sourced">Sample: well-sourced</button>
+          </div>
+          <div class="run-row">
+            <button class="analyze" id="run" disabled>Analyze</button>
+            <span id="status">Loading Python runtime… (~10&nbsp;MB, cached after first visit)</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="report-panel">
+        <div class="panel-head">Trust report</div>
+        <div class="panel-body">
+          <p class="empty" id="placeholder">Paste a document (or pick a sample) and press <b>Analyze</b>.</p>
+
+          <div id="report" class="hidden">
+            <div class="score-row">
+              <div class="dial">
+                <svg width="130" height="130" viewBox="0 0 130 130">
+                  <circle cx="65" cy="65" r="56" fill="none" stroke="#eef1f5" stroke-width="12"/>
+                  <circle id="dial-arc" cx="65" cy="65" r="56" fill="none" stroke-width="12"
+                          stroke-linecap="round" stroke-dasharray="351.9" stroke-dashoffset="351.9"/>
+                </svg>
+                <div class="num" id="score-num">–</div>
+              </div>
+              <div>
+                <div class="grade" id="grade">–</div>
+                <div class="grade"><small>Claims backed by checkable sources raise the score; vague attribution,
+                overclaiming, and loaded language lower it. Every point is itemised below.</small></div>
+              </div>
+            </div>
+
+            <h3 style="font-size:14px; margin:20px 0 8px;">Score breakdown</h3>
+            <div class="bars" id="breakdown"></div>
+
+            <h3 style="font-size:14px; margin:20px 0 8px;">At a glance</h3>
+            <div class="statgrid" id="stats"></div>
+
+            <h3 style="font-size:14px; margin:20px 0 8px;">Unsupported claims</h3>
+            <ul class="findings" id="claims"></ul>
+
+            <h3 style="font-size:14px; margin:20px 0 8px;">Flagged language</h3>
+            <ul class="findings" id="flags"></ul>
+
+            <h3 style="font-size:14px; margin:20px 0 8px;">Citations found</h3>
+            <ul class="findings" id="cites"></ul>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer>
+      Built as an <a href="https://github.com/Diya-sudheer/document-trust-analyzer">open-source, tested, evaluated</a>
+      transparency aid · heuristics are deliberately small, editable, and measured (precision/recall in the repo).
+    </footer>
+  </div>
+
+<script>
+const SAMPLES = {
+  hype: `Studies show this miracle supplement always cures fatigue within days. Experts say it is undeniably the best treatment ever discovered, and everyone who tries it feels incredible. The shocking results will stun you.`,
+  mixed: `# The Truth About Blue Light and Sleep
+
+Everyone knows that screens are destroying our sleep. Studies show that blue
+light from phones always disrupts melatonin, and experts say it is undeniably the
+single biggest cause of insomnia today.
+
+A 2018 study in the Journal of Sleep Research found that two hours of evening
+screen use delayed melatonin onset by about 22 minutes (Chang et al. 2018).
+According to the Sleep Foundation, lowering screen brightness may help, though
+the effect appears to vary between individuals [1].
+
+This miracle three-step routine guarantees perfect sleep in just one week, and
+the results are absolutely shocking.
+
+Reference: https://www.sleepfoundation.org/bedroom-environment/blue-light`,
+  sourced: `A 2021 randomized trial found the drug reduced symptoms by 30% over twelve weeks (Smith et al. 2021). According to the WHO, the effect may vary across populations and age groups [1]. Follow-up data suggests the benefit persists at one year, though the confidence interval is wide (Lee and Park, 2022). Full trial data is available at https://example.org/trial-data.`
+};
+
+const MODULES = ["__init__", "analyzer", "citations", "claims", "cli", "lexicons", "report", "score", "segment", "signals"];
+const $ = (id) => document.getElementById(id);
+let analyzeJson = null;
+
+function setStatus(text, isError = false) {
+  const el = $("status");
+  el.textContent = text;
+  el.classList.toggle("error", isError);
+}
+
+async function boot() {
+  try {
+    const pyodide = await loadPyodide({ indexURL: "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/" });
+    setStatus("Loading trustlens modules…");
+    try { pyodide.FS.mkdir("trustlens"); } catch (e) { /* exists */ }
+    for (const m of MODULES) {
+      const resp = await fetch(`py/trustlens/${m}.py`);
+      if (!resp.ok) throw new Error(`failed to fetch ${m}.py (${resp.status})`);
+      pyodide.FS.writeFile(`trustlens/${m}.py`, await resp.text());
+    }
+    pyodide.runPython(`
+import json, sys
+if "/home/pyodide" not in sys.path:
+    sys.path.insert(0, "/home/pyodide")
+from trustlens.analyzer import analyze
+from trustlens.cli import _as_dict
+
+def analyze_json(text):
+    report = analyze(text)
+    data = _as_dict(report)
+    data["citations"] = [
+        {"kind": c.kind, "text": c.text}
+        for s in report.sentences
+        for c in s.citations
+    ]
+    return json.dumps(data)
+`);
+    analyzeJson = pyodide.globals.get("analyze_json");
+    $("run").disabled = false;
+    setStatus("Ready — the real Python package is loaded.");
+  } catch (err) {
+    console.error(err);
+    setStatus("Could not load the Python runtime: " + err.message, true);
+  }
+}
+
+function gradeColor(score) {
+  if (score >= 80) return "var(--good)";
+  if (score >= 50) return "var(--mid)";
+  return "var(--bad)";
+}
+
+function render(data) {
+  $("placeholder").classList.add("hidden");
+  $("report").classList.remove("hidden");
+
+  const color = gradeColor(data.score);
+  $("score-num").textContent = data.score;
+  $("score-num").style.color = color;
+  $("grade").textContent = data.grade;
+  $("grade").style.color = color;
+  const arc = $("dial-arc");
+  arc.style.stroke = color;
+  arc.style.strokeDashoffset = (351.9 * (1 - data.score / 100)).toFixed(1);
+
+  const maxAbs = Math.max(...data.breakdown.map((b) => Math.abs(b.points)), 1);
+  $("breakdown").innerHTML = data.breakdown.map((b) => {
+    const w = Math.max(4, Math.round(100 * Math.abs(b.points) / maxAbs));
+    const c = b.points >= 0 ? "var(--good)" : "var(--bad)";
+    const sign = b.points >= 0 ? "+" : "";
+    return `<div class="bar-row"><span>${b.component}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${c}"></div></div>
+      <span class="bar-val">${sign}${b.points.toFixed(1)}</span></div>`;
+  }).join("");
+
+  const s = data.stats;
+  const cells = [
+    [s.claims, "factual claims"],
+    [`${s.sourced_claims} (${Math.round(s.citation_coverage * 100)}%)`, "claims with a source"],
+    [s.citations, "citations found"],
+    [s.weasel_sentences, "vague attribution"],
+    [s.overclaim_sentences, "overclaiming"],
+    [s.loaded_sentences, "loaded language"],
+  ];
+  $("stats").innerHTML = cells.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  $("claims").innerHTML = data.unsupported_claims.length
+    ? data.unsupported_claims.map((t) => `<li class="f-claim">“${esc(t)}”</li>`).join("")
+    : `<li class="f-cite">None — every detected claim carries a citation.</li>`;
+
+  $("flags").innerHTML = data.flagged.length
+    ? data.flagged.map((f) => {
+        const terms = [
+          ...f.overclaim.map((t) => `<span class="term overclaim">${esc(t)}</span>`),
+          ...f.weasel.map((t) => `<span class="term weasel">${esc(t)}</span>`),
+          ...f.loaded.map((t) => `<span class="term loaded">${esc(t)}</span>`),
+        ].join("");
+        return `<li class="f-flag">“${esc(f.text)}”<div class="terms">${terms}</div></li>`;
+      }).join("")
+    : `<li class="f-cite">No red-flag language detected.</li>`;
+
+  $("cites").innerHTML = data.citations.length
+    ? data.citations.map((c) => `<li class="f-cite"><span class="kind">${esc(c.kind)}</span>${esc(c.text)}</li>`).join("")
+    : `<li class="f-claim">No citations found.</li>`;
+}
+
+function esc(t) {
+  return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+$("run").addEventListener("click", () => {
+  const text = $("input").value.trim();
+  if (!text || !analyzeJson) return;
+  try {
+    render(JSON.parse(analyzeJson(text)));
+  } catch (err) {
+    console.error(err);
+    setStatus("Analysis failed: " + err.message, true);
+  }
+});
+
+document.querySelectorAll(".chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    $("input").value = SAMPLES[chip.dataset.sample];
+    if (!$("run").disabled) $("run").click();
+  });
+});
+
+$("input").value = SAMPLES.mixed;
+</script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js" onload="boot()"></script>
+</body>
+</html>
