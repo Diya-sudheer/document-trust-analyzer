@@ -9,6 +9,10 @@ the text supports its factual claims with sources, and how much it leans on
 overclaiming, vague attribution, or loaded language. Pure-Python, no model
 download, no API key.
 
+**▶ [Try it live in your browser](https://diya-sudheer.github.io/document-trust-analyzer/)** —
+the demo runs the *actual* `trustlens` package client-side via Pyodide/WebAssembly.
+No server, and nothing you paste leaves your machine.
+
 > ⚠️ This measures **transparency**, not truth. A confident, well-cited lie can
 > still score high — the tool flags *how* something is argued, not whether it is
 > correct. It's a reading aid, not a fact-checker.
